@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: catalog-service}
+  template:
+    metadata:
+      labels: {app: catalog-service}
+    spec:
+      containers:
+        - name: catalog-service
+          image: catalog-service:hw7
+          imagePullPolicy: Never
+          envFrom:
+            - configMapRef: {name: catalog-config}
+          env:
+            - {name: CATALOG_MODE, value: serve}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: catalog-secret, key: DATABASE_URL}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: grpc, containerPort: 50051}
+          startupProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            timeoutSeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-service
+spec:
+  selector: {app: catalog-service}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: grpc, port: 50051, targetPort: grpc}

@@ -1,61 +1,44 @@
-# Movie API
+# Catalog Service
 
-Go-сервис для хранения, синхронизации и поиска фильмов через HTTP и gRPC API.
+Go-сервис хранит фильмы в PostgreSQL и ищет их по словам из названия и имени режиссёра через Redis.
 
-## Возможности
+## Docker Compose
 
-- PostgreSQL — основное хранилище фильмов.
-- Автоматическая синхронизация при запуске с защитой от дубликатов.
-- Параллельная загрузка фильмов с настраиваемым количеством workers.
-- Обратный индекс Redis по названию и режиссёру.
-- Поиск по одному или нескольким словам без учёта регистра.
-- Кэширование поисковых ответов в Redis на 3600 секунд.
+Запуск — `docker compose up --build`, остановка — `docker compose down`.
+HTTP API доступен на `http://localhost:8080`, gRPC — на `localhost:50051`.
+`MOVIE_BASE_URL` задаёт адрес фильм-стенда, `HTTP_ADDR` — адрес HTTP-сервера, `DATABASE_URL` и `REDIS_ADDR` — подключения к PostgreSQL и Redis.
 
-## Запуск
+## Kubernetes
 
-Запусти PostgreSQL и Redis:
-
-```bash
-docker compose up -d
-```
-
-Настрой переменные окружения:
+Создай кластер `kind` один раз и выполни команды из корня репозитория.
 
 ```powershell
-$env:DATABASE_URL = "postgres://movies_user:movies_password@localhost:5432/movies_db?sslmode=disable"
-$env:REDIS_ADDR = "localhost:6379"
-$env:MOVIE_BASE_URL = "https://homeworksite.site"
-$env:HTTP_ADDR = ":8080"
-$env:SYNC_WORKERS = "5"
+kind create cluster --name golang-vk
+kubectl config use-context kind-golang-vk
+docker compose build catalog-service
+kind load docker-image catalog-service:hw7 --name golang-vk
+
+kubectl apply -f k8s/config.yaml -f k8s/storage.yaml
+kubectl rollout status statefulset/postgres --timeout=3m
+kubectl rollout status statefulset/redis --timeout=3m
+kubectl apply -f k8s/bootstrap.yaml
+kubectl wait --for=condition=complete job/catalog-init --timeout=90m
 ```
 
-Запусти приложение из корня Go-модуля:
+Job применяет миграции, загружает недостающие фильмы и строит индекс Redis.
+После `condition met` запусти две реплики и открой доступ к API.
 
-```bash
-go run ./cmd/server
+```powershell
+kubectl apply -f k8s/catalog.yaml
+kubectl rollout status deployment/catalog-service --timeout=3m
+kubectl get deployment catalog-service
+kubectl port-forward service/catalog-service 18080:8080
 ```
 
-При запуске автоматически применяются миграции Goose, выполняется синхронизация фильмов и построение индекса Redis по всем фильмам из PostgreSQL.
+При `READY 2/2` выполни во втором терминале `curl.exe -fsS "http://localhost:18080/load-movies?from=1&to=1"`.
 
-## Поиск и кэширование
-
-Обратный индекс хранится в Redis Set по ключам `movies:index:word:<word>`, а для многословного поиска используется логика AND через `SINTER`.
-
-Полные записи найденных фильмов загружаются из PostgreSQL, после чего успешный JSON-ответ кэшируется в Redis на 3600 секунд без продления TTL при чтении.
-
-При перестроении индекса старый поисковый кэш сбрасывается, а после очистки Redis индекс автоматически восстанавливается при следующем запуске.
-
-## API
-
-- HTTP: `localhost:8080`
-- gRPC: `localhost:50051`
-- Swagger: [http://localhost:8080/swagger/index.html](http://localhost:8080/swagger/index.html)
-- Поиск: `GET /search?q=Solaris`
-- Другие методы: `GET /load-movies`, `GET /last-movie`.
-
-## Проверка
-
-```bash
-go test ./...
-go test -race ./...
+```json
+[{"id":1,"title":"To Rome with Love","year":2012,"director":"Woody Allen"}]
 ```
+
+Число реплик можно изменить командой `kubectl scale deployment/catalog-service --replicas=3`.
