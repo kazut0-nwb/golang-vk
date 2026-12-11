@@ -38,12 +38,13 @@ func NewHTTPHandler(
 }
 
 func (h *HTTPHandler) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /{$}", h.showSearchForm)
+	mux.HandleFunc("GET /results", h.showSearchResults)
 	mux.HandleFunc("GET /load-movies", h.LoadMovies)
 	mux.HandleFunc("GET /last-movie", h.GetLastMovie)
 	mux.HandleFunc("GET /search", h.SearchMovies)
 }
 
-// SearchMovies godoc
 // @Summary Поиск фильмов
 // @Description Поиск по словам из названия и имени режиссёра.
 // @Description Для нескольких слов используется логика AND.
@@ -117,7 +118,6 @@ func parseQueryInt(r *http.Request, name string) (int, error) {
 	return value, nil
 }
 
-// LoadMovies godoc
 // @Summary Загрузить фильмы по диапазону ID
 // @Description Загружает фильмы с внешнего стенда от from до to включительно.
 // @Description При частичных ошибках возвращает HTTP 207 и списки movies и errors.
@@ -177,7 +177,6 @@ func (h *HTTPHandler) LoadMovies(
 		return
 	}
 
-	// Проверяем, завершились ли все запросы таймаутом.
 	allTimeout := true
 
 	for _, item := range result.Errors {
@@ -200,7 +199,6 @@ func (h *HTTPHandler) LoadMovies(
 
 }
 
-// GetLastMovie godoc
 // @Summary Получить последний доступный фильм
 // @Description Находит фильм с максимальным ID на внешнем стенде.
 // @Tags Movies

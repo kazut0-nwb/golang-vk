@@ -2,42 +2,120 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
 	"my-go-app/internal/domain"
+	appmigrations "my-go-app/migrations"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 )
+
+func newTestPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL не задан")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	admin, err := NewPool(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(admin.Close)
+
+	schema := fmt.Sprintf("catalog_test_%d_%d", os.Getpid(), time.Now().UnixNano())
+	quoted := pgx.Identifier{schema}.Sanitize()
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+quoted); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := admin.Exec(ctx, "DROP SCHEMA "+quoted+" CASCADE"); err != nil {
+			t.Errorf("не удалось удалить тестовую схему %s: %v", schema, err)
+		}
+	})
+
+	config := admin.Config()
+	config.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
 
 func setupTestRepository(t *testing.T) *MovieRepository {
 	t.Helper()
-
-	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("DATABASE_URL не задан")
+	pool := newTestPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := RunMigrations(ctx, pool); err != nil {
+		t.Fatal(err)
 	}
+	return NewMovieRepository(pool)
+}
 
-	ctx, cancel := context.WithTimeout(
-		context.Background(),
-		10*time.Second,
-	)
+func TestMetadataMigrationPreservesExistingMovies(t *testing.T) {
+	pool := newTestPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	pool, err := NewPool(ctx, databaseURL)
+	db := stdlib.OpenDB(*pool.Config().ConnConfig)
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, appmigrations.FS)
 	if err != nil {
-		t.Fatalf("не удалось подключиться к PostgreSQL: %v", err)
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	defer provider.Close()
+	if _, err := provider.UpTo(ctx, 1); err != nil {
+		t.Fatal(err)
 	}
 
-	t.Cleanup(pool.Close)
-
-	_, err = pool.Exec(ctx, `
-		TRUNCATE TABLE movies
-	`)
-	if err != nil {
-		t.Fatalf("не удалось очистить таблицу movies: %v", err)
+	if _, err := pool.Exec(ctx, "INSERT INTO movies (id, title, year, director) VALUES (1, 'Solaris', 1972, 'Andrei Tarkovsky')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunMigrations(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewMovieRepository(pool)
+	legacy := domain.Movie{ID: 1, Title: "Solaris", Year: 1972, Director: "Andrei Tarkovsky"}
+	movie, err := repo.GetMovieByID(ctx, legacy.ID)
+	if err != nil || !reflect.DeepEqual(movie, &legacy) {
+		t.Fatalf("movie after migration = %+v, %v", movie, err)
+	}
+	synced, err := repo.GetSyncedMovieIDs(ctx)
+	if err != nil || len(synced) != 0 {
+		t.Fatalf("sync state after migration = %v, %v", synced, err)
 	}
 
-	return NewMovieRepository(pool)
+	legacy.Genre = new("Drama")
+	legacy.DurationMinutes = new(167)
+	legacy.WikidataID = new("Q120843")
+	legacy.PosterImageURL = new("https://example.test/poster.png")
+	legacy.Ratings = new(8.1)
+	if err := repo.SaveMovie(ctx, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	movie, err = repo.GetMovieByID(ctx, legacy.ID)
+	if err != nil || !reflect.DeepEqual(movie, &legacy) {
+		t.Fatalf("movie after backfill = %+v, %v", movie, err)
+	}
+	synced, err = repo.GetSyncedMovieIDs(ctx)
+	if err != nil || !reflect.DeepEqual(synced, []int{legacy.ID}) {
+		t.Fatalf("sync state after backfill = %v, %v", synced, err)
+	}
 }
 
 func TestSaveAndGetMovie(t *testing.T) {

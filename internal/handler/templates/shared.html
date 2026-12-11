@@ -1,0 +1,40 @@
+{{define "header"}}<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Каталог фильмов</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #192842; background: #f3f5fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(100% - 2rem, 52rem); margin: 5rem auto; }
+    h1 { font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.1; margin: 0 0 1.75rem; }
+    h2 { line-height: 1.25; overflow-wrap: anywhere; }
+    form { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 2.5rem; }
+    label { flex-basis: 100%; font-weight: 600; }
+    input, button { min-height: 3rem; padding: .65rem 1rem; border-radius: .55rem; font: inherit; }
+    input { flex: 1; min-width: min(100%, 14rem); border: 1px solid #8794aa; background: #fff; color: inherit; }
+    button { border: 0; background: #263f76; color: #fff; cursor: pointer; font-weight: 650; }
+    :focus-visible { outline: 3px solid #526dce; outline-offset: 3px; }
+    a { color: #263f76; }
+    ul { list-style: none; padding: 0; display: grid; gap: .75rem; }
+    li { display: flex; align-items: flex-start; gap: 1.25rem; background: #fff; border: 1px solid #dce2ed; border-radius: .75rem; padding: 1rem; }
+    li h3, li p { margin: 0; }
+    li p + p { margin-top: .35rem; }
+    li img { width: 4rem; aspect-ratio: 2/3; object-fit: cover; border-radius: .35rem; }
+    @media (max-width: 40rem) { main { margin: 2.5rem auto; } }
+  </style>
+</head>
+<body><main>
+{{end}}
+
+{{define "form"}}
+  <form action="/results" method="GET" role="search">
+    <label for="q">Название фильма или имя режиссёра</label>
+    <input type="search" id="q" name="q" value="{{.Query}}" required>
+    <button type="submit">Найти</button>
+  </form>
+{{end}}
+
+{{define "footer"}}</main></body></html>{{end}}

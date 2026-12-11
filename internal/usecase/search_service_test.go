@@ -160,7 +160,6 @@ func TestSearchServiceSearch(t *testing.T) {
 		)
 	}
 
-	// Проверяем содержимое кэша.
 	var cached []domain.Movie
 
 	err = json.Unmarshal(

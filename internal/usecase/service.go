@@ -8,12 +8,10 @@ import (
 	"my-go-app/internal/domain"
 )
 
-// MovieProvider описывает зависимость от источника фильмов.
 type MovieProvider interface {
 	FetchMovie(ctx context.Context, id int) (*domain.Movie, error)
 }
 
-// MovieStorage описывает операции с локальным хранилищем фильмов.
 type MovieStorage interface {
 	SaveMovie(ctx context.Context, movie *domain.Movie) error
 	GetMovieByID(ctx context.Context, id int) (*domain.Movie, error)
@@ -53,8 +51,6 @@ func ValidateRange(from, to int) error {
 	return nil
 }
 
-// LoadMovies получает фильмы из локального хранилища
-// в заданном диапазоне ID.
 func (s *Service) LoadMovies(
 	ctx context.Context,
 	from, to int,
@@ -104,7 +100,6 @@ func (s *Service) LoadMovies(
 	return result, nil
 }
 
-// GetLastMovie возвращает фильм с максимальным ID из PostgreSQL.
 func (s *Service) GetLastMovie(
 	ctx context.Context,
 ) (*domain.Movie, error) {
@@ -123,7 +118,6 @@ func (s *Service) GetLastMovie(
 	return movie, nil
 }
 
-// GetMovies возвращает все фильмы из локального хранилища.
 func (s *Service) GetMovies(
 	ctx context.Context,
 ) ([]domain.Movie, error) {

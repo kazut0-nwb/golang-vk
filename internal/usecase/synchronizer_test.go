@@ -12,7 +12,6 @@ import (
 	"my-go-app/internal/testutil"
 )
 
-// Тестовая реализация внешнего источника фильмов.
 type synchronizerTestProvider struct {
 	mu          sync.Mutex
 	movies      map[int]domain.Movie
@@ -116,12 +115,11 @@ func (p *synchronizerTestProvider) maxConcurrent() int {
 	return p.maxActive
 }
 
-// Тестовая реализация хранилища с возможностью
-// имитировать ошибки PostgreSQL.
 type synchronizerTestStorage struct {
 	*testutil.MovieStorage
 
 	getMoviesErr error
+	pending      map[int]bool
 	saveErr      error
 	saveCalls    int
 	mu           sync.Mutex
@@ -135,9 +133,9 @@ func newSynchronizerTestStorage(
 	}
 }
 
-func (s *synchronizerTestStorage) GetMovies(
+func (s *synchronizerTestStorage) GetSyncedMovieIDs(
 	ctx context.Context,
-) ([]domain.Movie, error) {
+) ([]int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -146,7 +144,19 @@ func (s *synchronizerTestStorage) GetMovies(
 		return nil, s.getMoviesErr
 	}
 
-	return s.MovieStorage.GetMovies(ctx)
+	movies, err := s.MovieStorage.GetMovies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := make([]int, 0, len(movies))
+	for _, movie := range movies {
+		if !s.pending[movie.ID] {
+			ids = append(ids, movie.ID)
+		}
+	}
+	return ids, nil
 }
 
 func (s *synchronizerTestStorage) SaveMovie(
@@ -166,7 +176,13 @@ func (s *synchronizerTestStorage) SaveMovie(
 		return saveErr
 	}
 
-	return s.MovieStorage.SaveMovie(ctx, movie)
+	if err := s.MovieStorage.SaveMovie(ctx, movie); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	delete(s.pending, movie.ID)
+	s.mu.Unlock()
+	return nil
 }
 
 func (s *synchronizerTestStorage) saveCallCount() int {
@@ -185,7 +201,6 @@ func testMovie(id int) domain.Movie {
 	}
 }
 
-// Проверяем загрузку отсутствующих фильмов.
 func TestMovieSynchronizerSyncSavesMissingMovies(t *testing.T) {
 	provider := newSynchronizerTestProvider(
 		testMovie(1),
@@ -233,7 +248,6 @@ func TestMovieSynchronizerSyncSavesMissingMovies(t *testing.T) {
 	}
 }
 
-// Проверяем обработку отсутствующего ID.
 func TestMovieSynchronizerSyncSkipsNotFoundMovies(t *testing.T) {
 	provider := newSynchronizerTestProvider(
 		testMovie(1),
@@ -269,7 +283,6 @@ func TestMovieSynchronizerSyncSkipsNotFoundMovies(t *testing.T) {
 	}
 }
 
-// Проверяем отсутствие дубликатов при повторной синхронизации.
 func TestMovieSynchronizerSyncIsIdempotent(t *testing.T) {
 	provider := newSynchronizerTestProvider(
 		testMovie(1),
@@ -305,7 +318,6 @@ func TestMovieSynchronizerSyncIsIdempotent(t *testing.T) {
 	}
 }
 
-// Проверяем ошибку внешнего источника при поиске последнего фильма.
 func TestMovieSynchronizerSyncReturnsProviderError(t *testing.T) {
 	provider := newSynchronizerTestProvider(
 		testMovie(1),
@@ -327,7 +339,6 @@ func TestMovieSynchronizerSyncReturnsProviderError(t *testing.T) {
 	}
 }
 
-// Проверяем ошибку внешнего источника во время загрузки фильмов.
 func TestMovieSynchronizerSyncReturnsFetchErrorDuringDownload(
 	t *testing.T,
 ) {
@@ -351,7 +362,6 @@ func TestMovieSynchronizerSyncReturnsFetchErrorDuringDownload(
 	}
 }
 
-// Проверяем ошибку чтения из PostgreSQL.
 func TestMovieSynchronizerSyncReturnsStorageReadError(t *testing.T) {
 	provider := newSynchronizerTestProvider(
 		testMovie(1),
@@ -373,7 +383,6 @@ func TestMovieSynchronizerSyncReturnsStorageReadError(t *testing.T) {
 	}
 }
 
-// Проверяем ошибку сохранения в PostgreSQL.
 func TestMovieSynchronizerSyncReturnsStorageSaveError(t *testing.T) {
 	provider := newSynchronizerTestProvider(
 		testMovie(1),
@@ -395,7 +404,6 @@ func TestMovieSynchronizerSyncReturnsStorageSaveError(t *testing.T) {
 	}
 }
 
-// Проверяем отмену контекста.
 func TestMovieSynchronizerSyncCanceled(t *testing.T) {
 	provider := newSynchronizerTestProvider(testMovie(1))
 	storage := newSynchronizerTestStorage()
@@ -416,7 +424,6 @@ func TestMovieSynchronizerSyncCanceled(t *testing.T) {
 	}
 }
 
-// Проверяем ситуацию, когда на стенде нет первого фильма.
 func TestMovieSynchronizerSyncReturnsErrorWhenNoMoviesExist(
 	t *testing.T,
 ) {
@@ -432,7 +439,6 @@ func TestMovieSynchronizerSyncReturnsErrorWhenNoMoviesExist(
 	}
 }
 
-// Проверяем защиту от некорректного ID в ответе стенда.
 func TestMovieSynchronizerSyncRejectsMismatchedID(t *testing.T) {
 	provider := newSynchronizerTestProvider(
 		testMovie(1),

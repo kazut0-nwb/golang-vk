@@ -13,7 +13,6 @@ import (
 	"my-go-app/internal/usecase"
 )
 
-// fakeMovieUseCase заменяет настоящий прикладной сервис.
 type fakeMovieUseCase struct {
 	loadCalled bool
 	lastCalled bool
@@ -54,7 +53,6 @@ func (f *fakeMovieUseCase) GetLastMovie(
 	}, nil
 }
 
-// Проверяем, что fake соответствует интерфейсу.
 var _ usecase.MovieUseCase = (*fakeMovieUseCase)(nil)
 
 func TestHTTPHandlerWithFakeUseCase(t *testing.T) {

@@ -28,8 +28,6 @@ func NewIndex(client *redis.Client) *Index {
 	}
 }
 
-// Rebuild полностью перестраивает обратный индекс
-// по всем фильмам, полученным из PostgreSQL.
 func (i *Index) Rebuild(
 	ctx context.Context,
 	movies []domain.Movie,
@@ -38,7 +36,6 @@ func (i *Index) Rebuild(
 		return errors.New("Redis client не инициализирован")
 	}
 
-	// word -> set of movie IDs.
 	postings := make(map[string]map[string]struct{})
 
 	for _, movie := range movies {
@@ -60,7 +57,6 @@ func (i *Index) Rebuild(
 		}
 	}
 
-	// Удаляем старый индекс и старый кэш.
 	if err := i.deleteByPattern(ctx, "movies:index:*"); err != nil {
 		return fmt.Errorf("не удалось удалить старый индекс: %w", err)
 	}
@@ -72,7 +68,6 @@ func (i *Index) Rebuild(
 		return fmt.Errorf("не удалось очистить кэш поиска: %w", err)
 	}
 
-	// Записываем новый индекс.
 	pipe := i.client.Pipeline()
 
 	for token, ids := range postings {
@@ -91,8 +86,6 @@ func (i *Index) Rebuild(
 		return fmt.Errorf("не удалось записать индекс Redis: %w", err)
 	}
 
-	// Маркер готовности записывается только после построения индекса.
-	// TTL = 0 означает отсутствие срока действия.
 	if err := i.client.Set(
 		ctx,
 		indexReadyKey,
@@ -110,8 +103,6 @@ func (i *Index) Ready(ctx context.Context) (bool, error) {
 	return count > 0, err
 }
 
-// SearchIDs возвращает ID фильмов, содержащих все переданные слова.
-// Используется логика AND через Redis SINTER.
 func (i *Index) SearchIDs(
 	ctx context.Context,
 	tokens []string,
@@ -122,7 +113,6 @@ func (i *Index) SearchIDs(
 		return result, nil
 	}
 
-	// Проверяем, что индекс построен.
 	ready, err := i.Ready(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("не удалось проверить индекс: %w", err)
@@ -138,7 +128,6 @@ func (i *Index) SearchIDs(
 		keys = append(keys, indexPrefix+token)
 	}
 
-	// Пересечение множеств.
 	ids, err := i.client.SInter(ctx, keys...).Result()
 	if err != nil {
 		return nil, fmt.Errorf("ошибка поиска в Redis: %w", err)
@@ -160,8 +149,6 @@ func (i *Index) SearchIDs(
 	return result, nil
 }
 
-// deleteByPattern удаляет все ключи,
-// соответствующие заданному шаблону.
 func (i *Index) deleteByPattern(
 	ctx context.Context,
 	pattern string,

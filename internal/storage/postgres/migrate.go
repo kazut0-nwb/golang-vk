@@ -11,7 +11,6 @@ import (
 	appmigrations "my-go-app/migrations"
 )
 
-// RunMigrations применяет все неприменённые миграции PostgreSQL.
 func RunMigrations(
 	ctx context.Context,
 	pool *pgxpool.Pool,

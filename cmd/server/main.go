@@ -48,7 +48,6 @@ func main() {
 	)
 	defer stop()
 
-	// Подключение к PostgreSQL.
 	dbCtx, dbCancel := context.WithTimeout(
 		ctx,
 		10*time.Second,
@@ -64,8 +63,6 @@ func main() {
 	defer pool.Close()
 
 	log.Println("успешное подключение к PostgreSQL")
-
-	// Применение миграций перед использованием базы данных.
 
 	redisCtx, redisCancel := context.WithTimeout(ctx, 5*time.Second)
 	redisClient, err := redisstore.NewClient(redisCtx, cfg.RedisAddr)
@@ -118,20 +115,16 @@ func main() {
 		return
 	}
 
-	// Создаём Redis-кэш поисковых ответов.
 	searchCache := redisstore.NewCache(redisClient)
 
-	// Создаём поисковый сервис.
 	searchService := usecase.NewSearchService(
 		movieRepository,
 		movieIndex,
 		searchCache,
 	)
 
-	// Существующий сервис ДЗ5 оставляем без изменений.
 	service := usecase.NewService(movieRepository)
 
-	// HTTP API и Swagger.
 	mux := http.NewServeMux()
 
 	httpHandler := handler.NewHTTPHandler(
@@ -163,7 +156,6 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	// gRPC API.
 	const grpcAddr = ":50051"
 
 	listener, err := net.Listen("tcp", grpcAddr)
