@@ -1,0 +1,26 @@
+{{template "header" .}}
+<p><a href="/">Каталог фильмов</a></p>
+<h1>Результаты поиска</h1>
+{{template "form" .}}
+{{if .Message}}
+  <p>{{.Message}}</p>
+{{else if .Movies}}
+  <h2>Фильмы по запросу «{{.Query}}»</h2>
+  <ul>
+  {{range .Movies}}
+    <li>
+      {{with .PosterImageURL}}<img src="{{.}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
+      <div>
+        <h3>{{.Title}}</h3>
+        <p>{{.Year}} · {{.Director}}</p>
+        {{with .Genre}}<p>{{.}}</p>{{end}}
+        {{with .DurationMinutes}}<p>{{.}} мин.</p>{{end}}
+        {{with .Ratings}}<p>Рейтинг {{.}}</p>{{end}}
+      </div>
+    </li>
+  {{end}}
+  </ul>
+{{else}}
+  <p>По запросу «{{.Query}}» ничего не найдено.</p>
+{{end}}
+{{template "footer" .}}

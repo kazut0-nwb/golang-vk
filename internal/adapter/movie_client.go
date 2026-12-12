@@ -48,8 +48,6 @@ func NewClient(baseURL string, timeout time.Duration) *Client {
 	}
 }
 
-// FetchMovie получает фильм с внешнего стенда.
-// При временных ошибках выполняет повторные попытки.
 func (c *Client) FetchMovie(
 	ctx context.Context,
 	id int,
@@ -97,8 +95,6 @@ func (c *Client) FetchMovie(
 	return nil, lastErr
 }
 
-// fetchAttempt выполняет одну HTTP-попытку.
-// Возвращает retry=true, если запрос имеет смысл повторить.
 func (c *Client) fetchAttempt(
 	ctx context.Context,
 	url string,
@@ -177,14 +173,12 @@ func (c *Client) fetchAttempt(
 	return &result, false, nil
 }
 
-// isRetryableStatus определяет временные HTTP-ошибки.
 func isRetryableStatus(status int) bool {
 	return status == http.StatusRequestTimeout ||
 		status == http.StatusTooManyRequests ||
 		status >= 500 && status <= 599
 }
 
-// isRetryableNetworkError определяет временные сетевые ошибки.
 func isRetryableNetworkError(err error) bool {
 	if errors.Is(err, context.Canceled) {
 		return false
@@ -199,19 +193,16 @@ func isRetryableNetworkError(err error) bool {
 	return errors.As(err, &netErr)
 }
 
-// isRetryableBodyError проверяет ошибки чтения HTTP-ответа.
 func isRetryableBodyError(err error) bool {
 	return errors.Is(err, io.EOF) ||
 		errors.Is(err, io.ErrUnexpectedEOF) ||
 		isRetryableNetworkError(err)
 }
 
-// retryDelay возвращает задержку между попытками.
 func retryDelay(attempt int) time.Duration {
 	return retryBaseDelay * time.Duration(1<<(attempt-1))
 }
 
-// waitForRetry ожидает задержку с поддержкой отмены контекста.
 func waitForRetry(
 	ctx context.Context,
 	delay time.Duration,

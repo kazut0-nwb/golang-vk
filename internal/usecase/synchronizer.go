@@ -13,17 +13,20 @@ import (
 
 const defaultSyncWorkers = 5
 
-// MovieSynchronizer синхронизирует фильмы
-// с внешнего стенда в локальную базу данных.
+type movieSyncStorage interface {
+	GetSyncedMovieIDs(context.Context) ([]int, error)
+	SaveMovie(context.Context, *domain.Movie) error
+}
+
 type MovieSynchronizer struct {
 	provider MovieProvider
-	storage  MovieStorage
+	storage  movieSyncStorage
 	workers  int
 }
 
 func NewMovieSynchronizer(
 	provider MovieProvider,
-	storage MovieStorage,
+	storage movieSyncStorage,
 ) *MovieSynchronizer {
 	return NewMovieSynchronizerWithWorkers(
 		provider,
@@ -32,11 +35,9 @@ func NewMovieSynchronizer(
 	)
 }
 
-// NewMovieSynchronizerWithWorkers создаёт синхронизатор
-// с заданным количеством параллельных workers.
 func NewMovieSynchronizerWithWorkers(
 	provider MovieProvider,
-	storage MovieStorage,
+	storage movieSyncStorage,
 	workers int,
 ) *MovieSynchronizer {
 	if workers <= 0 {
@@ -50,14 +51,11 @@ func NewMovieSynchronizerWithWorkers(
 	}
 }
 
-// Sync синхронизирует отсутствующие фильмы
-// с использованием пула workers.
 func (s *MovieSynchronizer) Sync(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	// Определяем последний доступный фильм на стенде.
 	lastMovie, err := s.findLastMovie(ctx)
 	if err != nil {
 		return fmt.Errorf(
@@ -66,49 +64,45 @@ func (s *MovieSynchronizer) Sync(ctx context.Context) error {
 		)
 	}
 
-	// Получаем фильмы, которые уже находятся в PostgreSQL.
-	existingMovies, err := s.storage.GetMovies(ctx)
+	syncedMovieIDs, err := s.storage.GetSyncedMovieIDs(ctx)
 	if err != nil {
 		return fmt.Errorf(
-			"не удалось получить фильмы из БД: %w",
+			"не удалось получить ID синхронизированных фильмов: %w",
 			err,
 		)
 	}
 
-	existingIDs := make(map[int]struct{}, len(existingMovies))
+	syncedIDs := make(map[int]struct{}, len(syncedMovieIDs))
 
-	for _, movie := range existingMovies {
-		existingIDs[movie.ID] = struct{}{}
+	for _, id := range syncedMovieIDs {
+		syncedIDs[id] = struct{}{}
 	}
 
 	log.Printf(
-		"синхронизация: последний ID на стенде — %d, уже сохранено фильмов — %d",
+		"синхронизация: последний ID на стенде — %d, уже синхронизировано фильмов — %d",
 		lastMovie.ID,
-		len(existingMovies),
+		len(syncedMovieIDs),
 	)
 
-	return s.syncMissingMovies(
+	return s.syncPendingMovies(
 		ctx,
 		lastMovie.ID,
-		existingIDs,
+		syncedIDs,
 	)
 }
 
-// syncMissingMovies загружает отсутствующие фильмы
-// с помощью ограниченного пула workers.
-func (s *MovieSynchronizer) syncMissingMovies(
+func (s *MovieSynchronizer) syncPendingMovies(
 	ctx context.Context,
 	lastID int,
-	existingIDs map[int]struct{},
+	syncedIDs map[int]struct{},
 ) error {
 	workCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// Считаем количество ID, которые необходимо проверить.
 	total := 0
 
 	for id := 1; ; id++ {
-		if _, exists := existingIDs[id]; !exists {
+		if _, exists := syncedIDs[id]; !exists {
 			total++
 		}
 
@@ -133,7 +127,6 @@ func (s *MovieSynchronizer) syncMissingMovies(
 	var saved int64
 	var notFound int64
 
-	// Запускаем workers.
 	for workerID := 0; workerID < s.workers; workerID++ {
 		wg.Add(1)
 
@@ -192,14 +185,13 @@ func (s *MovieSynchronizer) syncMissingMovies(
 		}()
 	}
 
-	// Передаём workers только отсутствующие ID.
 feedJobs:
 	for id := 1; ; id++ {
 		if ctx.Err() != nil {
 			break
 		}
 
-		if _, exists := existingIDs[id]; !exists {
+		if _, exists := syncedIDs[id]; !exists {
 			select {
 			case <-workCtx.Done():
 				break feedJobs
@@ -236,7 +228,6 @@ feedJobs:
 	return nil
 }
 
-// syncMovie загружает и сохраняет один фильм.
 func (s *MovieSynchronizer) syncMovie(
 	ctx context.Context,
 	id int,
@@ -265,7 +256,6 @@ func (s *MovieSynchronizer) syncMovie(
 	return true, nil
 }
 
-// fetchMovie получает фильм и проверяет корректность его ID.
 func (s *MovieSynchronizer) fetchMovie(
 	ctx context.Context,
 	id int,
@@ -301,9 +291,6 @@ func (s *MovieSynchronizer) fetchMovie(
 	return movie, nil
 }
 
-// findLastMovie определяет последний доступный фильм.
-// Используется экспоненциальный поиск
-// с последующим бинарным поиском.
 func (s *MovieSynchronizer) findLastMovie(
 	ctx context.Context,
 ) (*domain.Movie, error) {
@@ -322,7 +309,6 @@ func (s *MovieSynchronizer) findLastMovie(
 	left, right := 1, 2
 	maxInt := int(^uint(0) >> 1)
 
-	// Экспоненциальный поиск верхней границы.
 	for {
 		movie, err := fetch(right)
 
@@ -350,7 +336,6 @@ func (s *MovieSynchronizer) findLastMovie(
 		right *= 2
 	}
 
-	// Бинарный поиск последнего существующего фильма.
 	for right-left > 1 {
 		mid := left + (right-left)/2
 

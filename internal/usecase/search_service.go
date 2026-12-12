@@ -20,7 +20,6 @@ var ErrEmptySearchQuery = errors.New(
 	"поисковый запрос не должен быть пустым",
 )
 
-// MovieSearchStorage предоставляет получение фильмов по ID.
 type MovieSearchStorage interface {
 	GetMoviesByIDs(
 		ctx context.Context,
@@ -28,7 +27,6 @@ type MovieSearchStorage interface {
 	) ([]domain.Movie, error)
 }
 
-// MovieIndex предоставляет поиск ID в Redis.
 type MovieIndex interface {
 	SearchIDs(
 		ctx context.Context,
@@ -36,7 +34,6 @@ type MovieIndex interface {
 	) ([]int, error)
 }
 
-// SearchResponseCache предоставляет операции с кэшем ответов.
 type SearchResponseCache interface {
 	Get(
 		ctx context.Context,
@@ -69,7 +66,6 @@ func NewSearchService(
 	}
 }
 
-// Search выполняет поиск фильмов по названию и режиссёру.
 func (s *SearchService) Search(
 	ctx context.Context,
 	query string,
@@ -86,7 +82,6 @@ func (s *SearchService) Search(
 
 	cacheKey := makeCacheKey(query)
 
-	// 1. Сначала проверяем кэш.
 	cached, found, err := s.cache.Get(ctx, cacheKey)
 	if err != nil {
 		return nil, err
@@ -112,13 +107,11 @@ func (s *SearchService) Search(
 		return movies, nil
 	}
 
-	// 2. Разбиваем запрос на слова.
 	tokens := search.Tokenize(query)
 
 	movies := make([]domain.Movie, 0)
 
 	if len(tokens) > 0 {
-		// 3. Ищем ID через обратный индекс Redis.
 		ids, err := s.index.SearchIDs(ctx, tokens)
 		if err != nil {
 			return nil, fmt.Errorf(
@@ -128,7 +121,6 @@ func (s *SearchService) Search(
 		}
 
 		if len(ids) > 0 {
-			// 4. Получаем полные записи из PostgreSQL.
 			movies, err = s.storage.GetMoviesByIDs(ctx, ids)
 			if err != nil {
 				return nil, fmt.Errorf(
@@ -143,7 +135,6 @@ func (s *SearchService) Search(
 		movies = make([]domain.Movie, 0)
 	}
 
-	// 5. Кодируем полный успешный ответ.
 	data, err := json.Marshal(movies)
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -152,7 +143,6 @@ func (s *SearchService) Search(
 		)
 	}
 
-	// 6. Кэшируем ответ ровно на один час.
 	if err := s.cache.Set(
 		ctx,
 		cacheKey,
@@ -165,11 +155,9 @@ func (s *SearchService) Search(
 	return movies, nil
 }
 
-// makeCacheKey создаёт отдельный ключ для каждого запроса.
 func makeCacheKey(query string) string {
 	sum := sha256.Sum256([]byte(query))
 	return hex.EncodeToString(sum[:])
 }
 
-// Проверяем, что SearchService реализует поисковый интерфейс.
 var _ MovieSearchUseCase = (*SearchService)(nil)

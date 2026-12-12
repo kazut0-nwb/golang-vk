@@ -13,7 +13,6 @@ import (
 	"my-go-app/internal/domain"
 )
 
-// Проверяем успешное получение фильма.
 func TestFetchMovieSuccess(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +50,6 @@ func TestFetchMovieSuccess(t *testing.T) {
 	}
 }
 
-// Проверяем повторные попытки при HTTP 503.
 func TestFetchMovieRetriesTemporaryStatus(t *testing.T) {
 	var calls atomic.Int32
 
@@ -98,7 +96,6 @@ func TestFetchMovieRetriesTemporaryStatus(t *testing.T) {
 	}
 }
 
-// Проверяем, что HTTP 404 не вызывает повторных запросов.
 func TestFetchMovieNotFoundDoesNotRetry(t *testing.T) {
 	var calls atomic.Int32
 
@@ -132,7 +129,6 @@ func TestFetchMovieNotFoundDoesNotRetry(t *testing.T) {
 	}
 }
 
-// Проверяем, что обычный HTTP 400 не повторяется.
 func TestFetchMovieBadRequestDoesNotRetry(t *testing.T) {
 	var calls atomic.Int32
 
@@ -175,7 +171,6 @@ func TestFetchMovieBadRequestDoesNotRetry(t *testing.T) {
 	}
 }
 
-// Проверяем отмену контекста во время ожидания повтора.
 func TestFetchMovieCancellationDuringRetry(t *testing.T) {
 	var calls atomic.Int32
 

@@ -8,6 +8,22 @@ Go-сервис хранит фильмы в PostgreSQL и ищет их по с
 HTTP API доступен на `http://localhost:8080`, gRPC — на `localhost:50051`.
 `MOVIE_BASE_URL` задаёт адрес фильм-стенда, `HTTP_ADDR` — адрес HTTP-сервера, `DATABASE_URL` и `REDIS_ADDR` — подключения к PostgreSQL и Redis.
 
+## Веб-поиск и тесты
+
+После запуска через Docker Compose откройте [каталог фильмов](http://localhost:8080/). Введите название фильма или имя режиссёра. Страница результатов показывает карточки фильмов и доступные метаданные. JSON-поиск доступен по адресу `/search?q=...`.
+
+После проброса порта в Kubernetes веб-интерфейс доступен на [localhost:18080](http://localhost:18080/).
+
+[Видео работы поиска на тестовых данных](docs/hw8-search.mp4)
+
+```powershell
+go test ./...
+go test -coverpkg=./... -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+```
+
+Основные тесты используют фейки и моки. Для проверок с реальным PostgreSQL задайте `TEST_DATABASE_URL` с подключением к тестовой базе, в которой можно создавать схемы. Проверки создают временную схему для каждого теста и удаляют её после выполнения.
+
 ## Kubernetes
 
 Создай кластер `kind` один раз и выполни команды из корня репозитория.
@@ -25,7 +41,7 @@ kubectl apply -f k8s/bootstrap.yaml
 kubectl wait --for=condition=complete job/catalog-init --timeout=90m
 ```
 
-Job применяет миграции, загружает недостающие фильмы и строит индекс Redis.
+Job применяет миграции, загружает новые фильмы, дополняет метаданными существующие записи и строит индекс Redis.
 После `condition met` запусти две реплики и открой доступ к API.
 
 ```powershell

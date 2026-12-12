@@ -43,7 +43,6 @@ func parseQueryInt(r *http.Request, name string) (int, error) {
 	return value, nil
 }
 
-// LoadMovies godoc
 // @Summary Загрузить фильмы по диапазону ID
 // @Description Загружает фильмы с внешнего стенда от from до to включительно.
 // @Description При частичных ошибках возвращает HTTP 207 и списки movies и errors.
@@ -101,7 +100,6 @@ func (h *Handler) LoadMovies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Проверяем, завершились ли все запросы таймаутом.
 	allTimeout := true
 
 	for _, item := range result.Errors {
@@ -124,7 +122,6 @@ func (h *Handler) LoadMovies(w http.ResponseWriter, r *http.Request) {
 
 }
 
-// GetLastMovie godoc
 // @Summary Получить последний доступный фильм
 // @Description Находит фильм с максимальным ID на внешнем стенде.
 // @Tags Movies
