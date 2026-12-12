@@ -35,6 +35,12 @@ import (
 func main() {
 	cfg := config.Load()
 
+	switch cfg.CatalogMode {
+	case "all", "init", "serve":
+	default:
+		log.Fatalf("неизвестный CATALOG_MODE: %q", cfg.CatalogMode)
+	}
+
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
@@ -60,93 +66,57 @@ func main() {
 	log.Println("успешное подключение к PostgreSQL")
 
 	// Применение миграций перед использованием базы данных.
-	migrationCtx, migrationCancel := context.WithTimeout(
-		ctx,
-		30*time.Second,
-	)
 
-	if err := postgres.RunMigrations(migrationCtx, pool); err != nil {
-		migrationCancel()
-		log.Fatalf("ошибка применения миграций PostgreSQL: %v", err)
-	}
-
-	migrationCancel()
-
-	log.Println("миграции PostgreSQL успешно применены")
-
-	movieRepository := postgres.NewMovieRepository(pool)
-
-	client := adapter.NewClient(
-		cfg.MovieBaseURL,
-		15*time.Second,
-	)
-
-	// Подключение к Redis.
-	redisCtx, redisCancel := context.WithTimeout(
-		ctx,
-		5*time.Second,
-	)
-
-	redisClient, err := redisstore.NewClient(
-		redisCtx,
-		cfg.RedisAddr,
-	)
-
+	redisCtx, redisCancel := context.WithTimeout(ctx, 5*time.Second)
+	redisClient, err := redisstore.NewClient(redisCtx, cfg.RedisAddr)
 	redisCancel()
-
 	if err != nil {
 		log.Fatalf("ошибка подключения к Redis: %v", err)
 	}
-
 	defer redisClient.Close()
 
-	log.Println("успешное подключение к Redis")
-
-	// Синхронизация фильмов с внешнего стенда.
-	synchronizer := usecase.NewMovieSynchronizerWithWorkers(
-		client,
-		movieRepository,
-		cfg.SyncWorkers,
-	)
-
-	log.Printf(
-		"количество workers синхронизации: %d",
-		cfg.SyncWorkers,
-	)
-
-	log.Println("начинается синхронизация фильмов...")
-
-	if err := synchronizer.Sync(ctx); err != nil {
-		pool.Close()
-		log.Fatalf("ошибка синхронизации фильмов: %v", err)
-	}
-
-	log.Println("синхронизация фильмов завершена")
-
-	indexCtx, indexCancel := context.WithTimeout(
-		ctx,
-		30*time.Second,
-	)
-
-	movies, err := movieRepository.GetMovies(indexCtx)
-	if err != nil {
-		indexCancel()
-		log.Fatalf("не удалось получить фильмы для индексации: %v", err)
-	}
-
+	movieRepository := postgres.NewMovieRepository(pool)
 	movieIndex := redisstore.NewIndex(redisClient)
 
-	if err := movieIndex.Rebuild(indexCtx, movies); err != nil {
+	if cfg.CatalogMode != "serve" {
+		migrationCtx, migrationCancel := context.WithTimeout(ctx, 30*time.Second)
+		err := postgres.RunMigrations(migrationCtx, pool)
+		migrationCancel()
+		if err != nil {
+			log.Fatalf("ошибка применения миграций PostgreSQL: %v", err)
+		}
+
+		client := adapter.NewClient(cfg.MovieBaseURL, 15*time.Second)
+		synchronizer := usecase.NewMovieSynchronizerWithWorkers(
+			client,
+			movieRepository,
+			cfg.SyncWorkers,
+		)
+
+		log.Println("начинается синхронизация фильмов...")
+		if err := synchronizer.Sync(ctx); err != nil {
+			log.Fatalf("ошибка синхронизации фильмов: %v", err)
+		}
+
+		indexCtx, indexCancel := context.WithTimeout(ctx, 30*time.Second)
+		movies, err := movieRepository.GetMovies(indexCtx)
+		if err != nil {
+			indexCancel()
+			log.Fatalf("не удалось получить фильмы для индексации: %v", err)
+		}
+
+		err = movieIndex.Rebuild(indexCtx, movies)
 		indexCancel()
-		log.Fatalf("ошибка построения индекса Redis: %v", err)
+		if err != nil {
+			log.Fatalf("ошибка построения индекса Redis: %v", err)
+		}
+
+		log.Printf("обратный индекс Redis построен: %d фильмов", len(movies))
 	}
 
-	indexCancel()
-
-	log.Printf(
-		"обратный индекс Redis построен: %d фильмов",
-		len(movies),
-	)
+	if cfg.CatalogMode == "init" {
+		return
+	}
 
 	// Создаём Redis-кэш поисковых ответов.
 	searchCache := redisstore.NewCache(redisClient)
@@ -169,6 +139,19 @@ func main() {
 		searchService,
 	)
 	httpHandler.RegisterRoutes(mux)
+
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+
+		ready, err := movieIndex.Ready(ctx)
+		if err != nil || !ready {
+			http.Error(w, "поисковый индекс недоступен", http.StatusServiceUnavailable)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	mux.Handle("/swagger/", httpSwagger.Handler(
 		httpSwagger.URL("/swagger/doc.json"),

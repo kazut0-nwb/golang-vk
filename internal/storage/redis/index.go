@@ -105,6 +105,11 @@ func (i *Index) Rebuild(
 	return nil
 }
 
+func (i *Index) Ready(ctx context.Context) (bool, error) {
+	count, err := i.client.Exists(ctx, indexReadyKey).Result()
+	return count > 0, err
+}
+
 // SearchIDs возвращает ID фильмов, содержащих все переданные слова.
 // Используется логика AND через Redis SINTER.
 func (i *Index) SearchIDs(
@@ -118,16 +123,12 @@ func (i *Index) SearchIDs(
 	}
 
 	// Проверяем, что индекс построен.
-	ready, err := i.client.Exists(
-		ctx,
-		indexReadyKey,
-	).Result()
-
+	ready, err := i.Ready(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("не удалось проверить индекс: %w", err)
 	}
 
-	if ready == 0 {
+	if !ready {
 		return nil, errors.New("обратный индекс Redis не построен")
 	}
 
