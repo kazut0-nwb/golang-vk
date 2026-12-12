@@ -7,42 +7,53 @@ import (
 	"my-go-app/internal/domain"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
-type MovieRepository struct {
-	pool *pgxpool.Pool
+const movieColumns = "id, title, year, director, genre, duration_minutes, wikidata_id, poster_image_url, ratings"
+
+type movieDB interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func NewMovieRepository(pool *pgxpool.Pool) *MovieRepository {
+type MovieRepository struct {
+	pool movieDB
+}
+
+func NewMovieRepository(pool movieDB) *MovieRepository {
 	return &MovieRepository{
 		pool: pool,
 	}
 }
 
-// SaveMovie сохраняет фильм или обновляет существующий.
-func (r *MovieRepository) SaveMovie(
-	ctx context.Context,
-	movie *domain.Movie,
-) error {
+func (r *MovieRepository) SaveMovie(ctx context.Context, movie *domain.Movie) error {
 	query := `
-		INSERT INTO movies (id, title, year, director)
-		VALUES ($1, $2, $3, $4)
-		ON CONFLICT (id) DO UPDATE SET
-			title = EXCLUDED.title,
-			year = EXCLUDED.year,
-			director = EXCLUDED.director
+		WITH saved AS (
+			INSERT INTO movies (` + movieColumns + `)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			ON CONFLICT (id) DO UPDATE SET
+				title = EXCLUDED.title,
+				year = EXCLUDED.year,
+				director = EXCLUDED.director,
+				genre = EXCLUDED.genre,
+				duration_minutes = EXCLUDED.duration_minutes,
+				wikidata_id = EXCLUDED.wikidata_id,
+				poster_image_url = EXCLUDED.poster_image_url,
+				ratings = EXCLUDED.ratings
+			RETURNING id
+		)
+		INSERT INTO movie_metadata_sync (movie_id)
+		SELECT id FROM saved
+		ON CONFLICT (movie_id) DO NOTHING
 	`
 
-	_, err := r.pool.Exec(
-		ctx,
-		query,
-		movie.ID,
-		movie.Title,
-		movie.Year,
-		movie.Director,
+	_, err := r.pool.Exec(ctx, query,
+		movie.ID, movie.Title, movie.Year, movie.Director,
+		movie.Genre, movie.DurationMinutes, movie.WikidataID,
+		movie.PosterImageURL, movie.Ratings,
 	)
-
 	if err != nil {
 		return fmt.Errorf("не удалось сохранить фильм %d: %w", movie.ID, err)
 	}
@@ -50,25 +61,19 @@ func (r *MovieRepository) SaveMovie(
 	return nil
 }
 
-// GetMovieByID возвращает фильм по ID.
 func (r *MovieRepository) GetMovieByID(
 	ctx context.Context,
 	id int,
 ) (*domain.Movie, error) {
 	query := `
-		SELECT id, title, year, director
+		SELECT ` + movieColumns + `
 		FROM movies
 		WHERE id = $1
 	`
 
 	var movie domain.Movie
 
-	err := r.pool.QueryRow(ctx, query, id).Scan(
-		&movie.ID,
-		&movie.Title,
-		&movie.Year,
-		&movie.Director,
-	)
+	err := scanMovie(r.pool.QueryRow(ctx, query, id), &movie)
 
 	if err != nil {
 		if err == pgx.ErrNoRows {
@@ -81,12 +86,11 @@ func (r *MovieRepository) GetMovieByID(
 	return &movie, nil
 }
 
-// GetLastMovie возвращает фильм с максимальным ID.
 func (r *MovieRepository) GetLastMovie(
 	ctx context.Context,
 ) (*domain.Movie, error) {
 	query := `
-		SELECT id, title, year, director
+		SELECT ` + movieColumns + `
 		FROM movies
 		ORDER BY id DESC
 		LIMIT 1
@@ -94,12 +98,7 @@ func (r *MovieRepository) GetLastMovie(
 
 	var movie domain.Movie
 
-	err := r.pool.QueryRow(ctx, query).Scan(
-		&movie.ID,
-		&movie.Title,
-		&movie.Year,
-		&movie.Director,
-	)
+	err := scanMovie(r.pool.QueryRow(ctx, query), &movie)
 
 	if err != nil {
 		if err == pgx.ErrNoRows {
@@ -112,12 +111,11 @@ func (r *MovieRepository) GetLastMovie(
 	return &movie, nil
 }
 
-// GetMovies возвращает все фильмы из базы.
 func (r *MovieRepository) GetMovies(
 	ctx context.Context,
 ) ([]domain.Movie, error) {
 	query := `
-		SELECT id, title, year, director
+		SELECT ` + movieColumns + `
 		FROM movies
 		ORDER BY id
 	`
@@ -133,12 +131,7 @@ func (r *MovieRepository) GetMovies(
 	for rows.Next() {
 		var movie domain.Movie
 
-		if err := rows.Scan(
-			&movie.ID,
-			&movie.Title,
-			&movie.Year,
-			&movie.Director,
-		); err != nil {
+		if err := scanMovie(rows, &movie); err != nil {
 			return nil, fmt.Errorf("ошибка чтения фильма: %w", err)
 		}
 
@@ -152,8 +145,6 @@ func (r *MovieRepository) GetMovies(
 	return movies, nil
 }
 
-// GetMoviesByIDs возвращает фильмы по списку ID.
-// Порядок результата определяется PostgreSQL.
 func (r *MovieRepository) GetMoviesByIDs(
 	ctx context.Context,
 	ids []int,
@@ -170,7 +161,7 @@ func (r *MovieRepository) GetMoviesByIDs(
 	}
 
 	query := `
-		SELECT id, title, year, director
+		SELECT ` + movieColumns + `
 		FROM movies
 		WHERE id = ANY($1::integer[])
 		ORDER BY id
@@ -188,12 +179,7 @@ func (r *MovieRepository) GetMoviesByIDs(
 	for rows.Next() {
 		var movie domain.Movie
 
-		if err := rows.Scan(
-			&movie.ID,
-			&movie.Title,
-			&movie.Year,
-			&movie.Director,
-		); err != nil {
+		if err := scanMovie(rows, &movie); err != nil {
 			return nil, fmt.Errorf(
 				"ошибка чтения фильма: %w",
 				err,
@@ -211,4 +197,20 @@ func (r *MovieRepository) GetMoviesByIDs(
 	}
 
 	return movies, nil
+}
+
+func (r *MovieRepository) GetSyncedMovieIDs(ctx context.Context) ([]int, error) {
+	rows, err := r.pool.Query(ctx, `SELECT movie_id FROM movie_metadata_sync`)
+	if err != nil {
+		return nil, fmt.Errorf("не удалось получить ID синхронизированных фильмов: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int])
+}
+
+func scanMovie(row pgx.Row, movie *domain.Movie) error {
+	return row.Scan(
+		&movie.ID, &movie.Title, &movie.Year, &movie.Director,
+		&movie.Genre, &movie.DurationMinutes, &movie.WikidataID,
+		&movie.PosterImageURL, &movie.Ratings,
+	)
 }

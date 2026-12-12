@@ -13,7 +13,6 @@ import (
 	"my-go-app/internal/usecase"
 )
 
-// Заглушка, возвращающая заранее подготовленный результат.
 type rangeResultUseCase struct {
 	result usecase.RangeResult
 }

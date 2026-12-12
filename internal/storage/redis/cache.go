@@ -19,8 +19,6 @@ func NewCache(client *redis.Client) *Cache {
 	}
 }
 
-// Get получает значение из Redis.
-// found=false означает, что ключ отсутствует.
 func (c *Cache) Get(
 	ctx context.Context,
 	key string,
@@ -44,7 +42,6 @@ func (c *Cache) Get(
 	return result, true, nil
 }
 
-// Set сохраняет успешный поисковый ответ с заданным TTL.
 func (c *Cache) Set(
 	ctx context.Context,
 	key string,

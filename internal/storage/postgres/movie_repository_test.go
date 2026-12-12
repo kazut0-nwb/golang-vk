@@ -12,7 +12,7 @@ import (
 func setupTestRepository(t *testing.T) *MovieRepository {
 	t.Helper()
 
-	databaseURL := os.Getenv("DATABASE_URL")
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
 	if databaseURL == "" {
 		t.Skip("DATABASE_URL не задан")
 	}

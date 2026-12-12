@@ -147,7 +147,6 @@ func TestHTTPMethod(t *testing.T) {
 }
 
 func TestLoadMoviesTimeoutReturns504(t *testing.T) {
-	// Сервер ожидает отмены запроса клиентом.
 	upstream := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			<-r.Context().Done()

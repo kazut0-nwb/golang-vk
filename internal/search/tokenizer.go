@@ -5,9 +5,6 @@ import (
 	"unicode"
 )
 
-// Tokenize разбивает текст на уникальные слова.
-// Словами считаются последовательности букв и цифр.
-// Результат приводится к нижнему регистру.
 func Tokenize(value string) []string {
 	value = strings.ToLower(value)
 

@@ -2,6 +2,16 @@ basePath: /
 definitions:
   domain.Movie:
     properties:
+      duration_minutes:
+        type: integer
+      genre:
+        type: string
+      poster_image_url:
+        type: string
+      ratings:
+        type: number
+      wikidata_id:
+        type: string
       director:
         type: string
       id:
