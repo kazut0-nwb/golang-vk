@@ -17,6 +17,7 @@ type Config struct {
 	HTTPAddr     string
 	DatabaseURL  string
 	RedisAddr    string
+	CatalogMode  string
 	SyncWorkers  int
 }
 
@@ -24,6 +25,7 @@ func Load() Config {
 	return Config{
 		MovieBaseURL: getEnv("MOVIE_BASE_URL", DefaultMovieBaseURL),
 		HTTPAddr:     getEnv("HTTP_ADDR", DefaultHTTPAddr),
+		CatalogMode:  getEnv("CATALOG_MODE", "all"),
 		DatabaseURL:  os.Getenv("DATABASE_URL"),
 		RedisAddr:    os.Getenv("REDIS_ADDR"),
 		SyncWorkers:  getEnvInt("SYNC_WORKERS", DefaultSyncWorkers),

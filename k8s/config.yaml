@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalog-config
+data:
+  MOVIE_BASE_URL: https://homeworksite.site
+  HTTP_ADDR: ":8080"
+  REDIS_ADDR: redis:6379
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: catalog-secret
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: catalog_dev_password
+  DATABASE_URL: postgres://movies_user:catalog_dev_password@postgres:5432/movies_db?sslmode=disable
